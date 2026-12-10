@@ -85,6 +85,9 @@
   let focusLayer = null;
   let addFocusGraphics = function () {};
   let focusToken = 0;
+  let reportSnapshot = null;
+  const reportPages = { zones: 0, repair: 0, detail: 0 };
+  const REPORT_PAGE = 15;
   let syncBusy = false;
   let pollTimer = null;
   const ACTUACIONES_POLL_MS = 15000;
@@ -158,6 +161,8 @@
     from.setFullYear(from.getFullYear() - 1);
     $("fHasta").value = toInputDate(today.getTime());
     $("fDesde").value = toInputDate(from.getTime());
+    if ($("infHasta") && !$("infHasta").value) $("infHasta").value = $("fHasta").value;
+    if ($("infDesde") && !$("infDesde").value) $("infDesde").value = $("fDesde").value;
   }
 
   function toInputDate(value) {
@@ -2214,10 +2219,10 @@
     return new URL("contenur.jpg", window.location.href).href;
   }
 
-  function printStylesHtml() {
+  function printStylesHtml(pageSize) {
     return [
-      "@page{size:A4;margin:10mm;}",
-      "html,body{margin:0;padding:0;background:#fff;color:#111;font:13px/1.35 Inter,Arial,sans-serif;}",
+      "@page{size:" + (pageSize || "A4") + ";margin:10mm;}",
+      "html,body{margin:0;padding:0;background:#fff;color:#111;font:13px/1.35 Inter,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}",
       ".print-page{box-sizing:border-box;page-break-after:always;break-after:page;}",
       ".print-page:last-child{page-break-after:auto;break-after:auto;}",
       ".print-report{height:270mm;max-height:270mm;overflow:hidden;display:flex;flex-direction:column;}",
@@ -2260,6 +2265,31 @@
       "h2.print-section{margin:6px 0;font-size:15px;color:#005028;}",
       ".print-page-photos{page-break-before:auto;break-before:auto;}",
       ".print-page-photos .print-section{margin:4px 0 6px;}",
+      ".print-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin:0 0 4mm;}",
+      ".print-kpi{border:1px solid #cfd8d3;background:#f4faf6;padding:2.5mm 3mm;break-inside:avoid;page-break-inside:avoid;}",
+      ".print-kpi strong{display:block;font-size:18px;line-height:1.1;color:#005028;}",
+      ".print-kpi span{display:block;margin-top:1mm;font-size:11px;color:#333;}",
+      ".print-charts{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:0 0 4mm;}",
+      ".print-chart{border:1px solid #cfd8d3;padding:3mm;break-inside:avoid;page-break-inside:avoid;}",
+      ".print-chart h2{margin:0 0 3mm;font-size:13px;color:#005028;}",
+      ".print-pie{display:block;width:32mm;height:32mm;margin:0 auto 2mm;}",
+      ".print-pie-note{margin:0;text-align:center;font-size:11px;color:#333;}",
+      ".print-bar{display:grid;grid-template-columns:34mm 1fr 12mm;gap:2mm;align-items:center;margin:1.4mm 0;font-size:11px;}",
+      ".print-bar i{display:block;height:3.4mm;background:#e4ece7;border-radius:2mm;overflow:hidden;}",
+      ".print-bar i b{display:block;height:100%;border-radius:inherit;}",
+      ".print-bar em{font-style:normal;text-align:right;font-weight:700;}",
+      ".chart-legend{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:1.2mm 4mm;margin:2mm 0 0;padding:0;}",
+      ".chart-legend li{display:flex;align-items:center;gap:1.4mm;font-size:10px;}",
+      ".chart-legend i{width:3mm;height:3mm;border-radius:50%;display:inline-block;}",
+      ".chart-legend em{font-style:normal;font-weight:700;}",
+      ".zone-print{font-size:8.5px;}",
+      ".zone-print th,.zone-print td{padding:3px 4px;text-align:center;white-space:nowrap;vertical-align:top;}",
+      ".zone-print td{white-space:normal;}",
+      ".zone-print th:first-child,.zone-print td:first-child{text-align:left;}",
+      ".zone-print tr.total td{font-weight:700;background:#e7f3ec;}",
+      ".task-refs{list-style:none;margin:1mm 0 0;padding:0;text-align:left;font-weight:400;}",
+      ".task-refs li{font-size:8px;line-height:1.3;white-space:nowrap;}",
+      ".zone-print td strong{display:block;}",
       ".print-empty{margin:4mm 0 0;font-size:13px;color:#444;}",
       ".print-photos{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,50mm);gap:3mm;margin:0;width:100%;}",
       ".print-photo{margin:0;border:1px solid #cfd8d3;padding:2mm;height:50mm;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;page-break-inside:avoid;break-inside:avoid;}",
@@ -2268,9 +2298,11 @@
     ].join("");
   }
 
-  function printHeaderHtml(title) {
-    const from = $("fDesde").value ? toInputDate($("fDesde").value).split("-").reverse().join("/") : "—";
-    const to = $("fHasta").value ? toInputDate($("fHasta").value).split("-").reverse().join("/") : "—";
+  function printHeaderHtml(title, bounds) {
+    const fromValue = bounds ? bounds.from : $("fDesde").value;
+    const toValue = bounds ? bounds.to : $("fHasta").value;
+    const from = fromValue ? toInputDate(fromValue).split("-").reverse().join("/") : "—";
+    const to = toValue ? toInputDate(toValue).split("-").reverse().join("/") : "—";
     return '<header class="print-header"><div><h1>' + esc(title) + '</h1>' +
       '<p>Ayuntamiento de Rivas Vaciamadrid · Mantenimiento de áreas de juego</p></div>' +
       '<img src="' + esc(printLogoUrl()) + '" alt="Contenur"></header>' +
@@ -2279,9 +2311,9 @@
       ' · ' + esc(session.userId) + '</p>';
   }
 
-  async function printDocument(title, bodyHtml, extraPagesHtml, pageClass) {
+  async function printDocument(title, bodyHtml, extraPagesHtml, pageClass, bounds) {
     const pagesHtml =
-      '<div class="print-page' + (pageClass ? " " + pageClass : "") + '">' + printHeaderHtml(title) + bodyHtml + "</div>" +
+      '<div class="print-page' + (pageClass ? " " + pageClass : "") + '">' + printHeaderHtml(title, bounds) + bodyHtml + "</div>" +
       (extraPagesHtml || "");
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
@@ -2291,7 +2323,7 @@
     doc.open();
     doc.write(
       "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\">" +
-      "<title>" + esc(title) + "</title><style>" + printStylesHtml() + "</style></head><body>" +
+      "<title>" + esc(title) + "</title><style>" + printStylesHtml(bounds && bounds.page) + "</style></head><body>" +
       pagesHtml + "</body></html>"
     );
     doc.close();
@@ -2444,6 +2476,692 @@
       "print-report");
   }
 
+  function isYes(value) {
+    return String(value == null ? "" : value).trim().toUpperCase() === "SI";
+  }
+
+  function reportMoment(attrs) {
+    return dateStamp(attrs.A_I_F_INCIDENCIA) || createdTime(attrs.CREATED_DATE);
+  }
+
+  function reportRange() {
+    const from = $("infDesde").value;
+    const to = $("infHasta").value;
+    return {
+      start: /^\d{4}-\d{2}-\d{2}$/.test(from) ? new Date(from + "T00:00:00").getTime() : null,
+      end: /^\d{4}-\d{2}-\d{2}$/.test(to) ? new Date(to + "T23:59:59.999").getTime() : null
+    };
+  }
+
+  function inReportRange(attrs, range) {
+    const time = reportMoment(attrs);
+    if (time == null) return false;
+    if (range.start != null && time < range.start) return false;
+    if (range.end != null && time > range.end) return false;
+    return true;
+  }
+
+  const REPORT_TYPES = [
+    {
+      id: "resumen",
+      label: "Resumen general",
+      hint: "Todas las actuaciones del periodo, por estado y ámbito.",
+      match: function () { return true; }
+    },
+    {
+      id: "inspeccion",
+      label: "Inspección general",
+      hint: "Actuaciones en las que se ha marcado limpieza, estado del suelo o deficiencias.",
+      fields: CHECKS[0][1],
+      match: function (attrs) { return CHECKS[0][1].some(function (field) { return isYes(attrs[field[0]]); }); }
+    },
+    {
+      id: "funcional",
+      label: "Inspección funcional",
+      hint: "Actuaciones en las que se ha comprobado el funcionamiento.",
+      fields: CHECKS[2][1],
+      match: function (attrs) { return isYes(attrs.M_F_INSP_FUN_CORRECTA); }
+    },
+    {
+      id: "incidencias",
+      label: "Incidencias",
+      hint: "Actuaciones con una incidencia registrada.",
+      match: function (attrs) { return isYes(attrs.A_I_INCIDENCIA); }
+    },
+    {
+      id: "preventivo",
+      label: "Mantenimiento preventivo",
+      hint: "Actuaciones con alguna tarea de mantenimiento hecha.",
+      fields: CHECKS[1][1],
+      match: function (attrs) { return CHECKS[1][1].some(function (field) { return isYes(attrs[field[0]]); }); }
+    },
+    {
+      id: "deficiencias",
+      label: "Deficiencias",
+      hint: "Inspecciones en las que se ha detectado una deficiencia.",
+      match: function (attrs) { return isYes(attrs.L_S_DEFICIENCIAS); }
+    },
+    {
+      id: "resoluciones",
+      label: "Resoluciones",
+      hint: "Actuaciones cerradas dentro del periodo.",
+      match: function (attrs) { return actuacionState(attrs) === "cerrada"; }
+    }
+  ];
+
+  function reportTypeById(id) {
+    return REPORT_TYPES.find(function (type) { return type.id === id; }) || REPORT_TYPES[0];
+  }
+
+  function reportOutFields(kind) {
+    const fields = ["OBJECTID", "CREATED_DATE", "CREATED_USER", "A_I_INCIDENCIA", "A_I_F_INCIDENCIA", "A_I_F_RESOLUCION", "A_I_MAT_NECESARIO", "A_I_DESCRIPCION", "M_F_OBSERVACIONES", TARGETS[kind].relField];
+    CHECK_FIELDS.forEach(function (field) { fields.push(field[0]); });
+    return fields;
+  }
+
+  async function queryReportRows(range, kinds) {
+    const rows = [];
+    for (const kind of kinds) {
+      const features = [];
+      let start = 0;
+      while (start < 8000) {
+        const result = await tableLayers[kind].queryFeatures({
+          where: "1=1",
+          outFields: reportOutFields(kind),
+          orderByFields: "CREATED_DATE DESC",
+          returnGeometry: false,
+          num: 1000,
+          start: start
+        });
+        const batch = result.features || [];
+        let passedStart = false;
+        batch.forEach(function (feature) {
+          const attrs = feature.attributes || {};
+          const created = createdTime(attrs.CREATED_DATE);
+          if (range.start != null && created != null && created < range.start) {
+            passedStart = true;
+            return;
+          }
+          if (inReportRange(attrs, range)) features.push(feature);
+        });
+        if (passedStart || batch.length < 1000) break;
+        start += batch.length;
+      }
+      features.forEach(function (feature) {
+        rows.push({ kind: kind, attributes: feature.attributes || {} });
+      });
+    }
+    rows.sort(compareActuaciones);
+    return rows;
+  }
+
+  const REPAIR_FIELDS = ["M_P_S_LIMPIEZA_HIDRO", "M_P_S_ELIM_M_HIERBA", "M_P_S_LUBRICACION", "M_P_S_AJUSTES", "M_P_S_LIJADO_ARISTAS", "M_P_S_REPINTADO", "M_P_S_RETIRADA_CIMENTA", "M_P_S_APORTE_ARENA"];
+
+  const ZONE_COLUMNS = [
+    ["limpieza", "Limpieza general", function (a) { return isYes(a.L_S_LIM_GENERAL) || isYes(a.M_P_S_LIMPIEZA_AREA); }],
+    ["pintadas", "Limpieza pintadas", function (a) { return isYes(a.M_P_S_LIMPIEZA_PINT); }],
+    ["reparacion", "Reparación in situ", function (a) { return REPAIR_FIELDS.some(function (field) { return isYes(a[field]); }); }],
+    ["piezas", "Sustitución de pieza", function (a) { return isYes(a.M_P_S_REPO_PIEZAS); }],
+    ["funcionamiento", "Funcionamiento", function (a) { return isYes(a.M_F_INSP_FUN_CORRECTA); }],
+    ["incidencia", "Incidencia", function (a) { return isYes(a.A_I_INCIDENCIA); }]
+  ];
+
+  const REPAIR_COLUMNS = [
+    ["hidro", "Hidrolimpiadora", function (a) { return isYes(a.M_P_S_LIMPIEZA_HIDRO); }],
+    ["hierbas", "Malas hierbas", function (a) { return isYes(a.M_P_S_ELIM_M_HIERBA); }],
+    ["lubricacion", "Lubricación", function (a) { return isYes(a.M_P_S_LUBRICACION); }],
+    ["ajustes", "Ajustes", function (a) { return isYes(a.M_P_S_AJUSTES); }],
+    ["lijado", "Lijado", function (a) { return isYes(a.M_P_S_LIJADO_ARISTAS); }],
+    ["repintado", "Repintado", function (a) { return isYes(a.M_P_S_REPINTADO); }],
+    ["cimentacion", "Cimentación", function (a) { return isYes(a.M_P_S_RETIRADA_CIMENTA); }],
+    ["arena", "Aporte de arena", function (a) { return isYes(a.M_P_S_APORTE_ARENA); }]
+  ];
+
+  async function queryFeaturesByCodes(kind, codes) {
+    const unique = Array.from(new Set(codes.filter(Boolean)));
+    const found = [];
+    for (let i = 0; i < unique.length; i += 80) {
+      const slice = unique.slice(i, i + 80);
+      const result = await featureLayers[kind].queryFeatures({
+        where: TARGETS[kind].keyField + " IN (" + slice.map(sqlStr).join(",") + ")",
+        outFields: ["*"],
+        returnGeometry: false,
+        num: slice.length
+      });
+      (result.features || []).forEach(function (feature) { found.push(feature); });
+    }
+    return found;
+  }
+
+  async function assignZones(rows) {
+    const byKind = { area: [], juego: [], bio: [] };
+    rows.forEach(function (row) {
+      const code = row.attributes[TARGETS[row.kind].relField];
+      if (code) byKind[row.kind].push(code);
+    });
+    const parents = { area: {}, juego: {}, bio: {} };
+    for (const kind of ["area", "juego", "bio"]) {
+      const features = await queryFeaturesByCodes(kind, byKind[kind]);
+      features.forEach(function (feature) {
+        parents[kind][feature.attributes[TARGETS[kind].keyField]] = feature.attributes;
+      });
+    }
+    const areaCodes = {};
+    rows.forEach(function (row) {
+      const parent = parents[row.kind][row.attributes[TARGETS[row.kind].relField]];
+      row.parent = parent || null;
+      if (!parent) return;
+      [parent.CODIGO_AREA, parent.COD_AREA, row.kind === "area" ? parent.CODIGO : ""].forEach(function (code) {
+        if (code) areaCodes[code] = true;
+      });
+      if (row.kind !== "area" && parent.CODIGO && parent.CODIGO !== row.attributes[TARGETS[row.kind].relField]) areaCodes[parent.CODIGO] = true;
+    });
+    const areaNames = {};
+    const areaFeatures = await queryFeaturesByCodes("area", Object.keys(areaCodes));
+    areaFeatures.forEach(function (feature) {
+      areaNames[feature.attributes.CODIGO] = feature.attributes.NOMBRE || feature.attributes.CODIGO;
+    });
+    rows.forEach(function (row) {
+      const parent = row.parent;
+      const code = row.attributes[TARGETS[row.kind].relField] || "";
+      if (!parent) {
+        row.zone = code || "Sin zona";
+        return;
+      }
+      if (row.kind === "area") {
+        row.zone = parent.NOMBRE || areaNames[parent.CODIGO] || code || "Sin zona";
+        return;
+      }
+      const areaCode = parent.CODIGO_AREA || parent.COD_AREA || parent.CODIGO;
+      row.zone = (areaCode && areaNames[areaCode]) || parentName(row.kind, parent) || code || "Sin zona";
+    });
+  }
+
+  function taskMark(row) {
+    const attrs = row.attributes;
+    const opened = dateStamp(attrs.A_I_F_INCIDENCIA);
+    const created = dateStamp(attrs.CREATED_DATE);
+    return {
+      code: actuacionCode(row.kind, attrs.OBJECTID),
+      day: formatDay(attrs.A_I_F_INCIDENCIA) || formatDay(attrs.CREATED_DATE) || "—",
+      time: opened != null ? opened : (created != null ? created : 0)
+    };
+  }
+
+  function sortMarks(marks) {
+    return marks.slice().sort(function (a, b) {
+      if (a.time !== b.time) return b.time - a.time;
+      return a.code.localeCompare(b.code, "es");
+    });
+  }
+
+  function countByZone(rows, columns) {
+    const zones = {};
+    rows.forEach(function (row) {
+      const name = row.zone || "Sin zona";
+      if (!zones[name]) {
+        zones[name] = { name: name, counts: {}, marks: {}, total: 0 };
+        columns.forEach(function (column) {
+          zones[name].counts[column[0]] = 0;
+          zones[name].marks[column[0]] = [];
+        });
+      }
+      const zone = zones[name];
+      columns.forEach(function (column) {
+        if (column[2](row.attributes)) {
+          zone.counts[column[0]] += 1;
+          zone.marks[column[0]].push(taskMark(row));
+          zone.total += 1;
+        }
+      });
+    });
+    return Object.keys(zones).map(function (name) { return zones[name]; })
+      .filter(function (zone) { return zone.total > 0; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
+  }
+
+  function zoneTotals(zones, columns) {
+    const totals = { total: 0 };
+    columns.forEach(function (column) { totals[column[0]] = 0; });
+    zones.forEach(function (zone) {
+      totals.total += zone.total;
+      columns.forEach(function (column) { totals[column[0]] += zone.counts[column[0]]; });
+    });
+    return totals;
+  }
+
+  function zoneCell(value) {
+    return value ? formatCount(value) : "";
+  }
+
+  function zoneTaskCell(marks) {
+    if (!marks || !marks.length) return "";
+    const list = sortMarks(marks).map(function (mark) {
+      return "<li>" + esc(mark.code) + " · " + esc(mark.day) + "</li>";
+    }).join("");
+    return "<strong>" + formatCount(marks.length) + '</strong><ul class="task-refs">' + list + "</ul>";
+  }
+
+  function zoneTableHtml(zones, columns, extraClass, totalsOverride) {
+    const totals = totalsOverride || zoneTotals(zones, columns);
+    const head = "<thead><tr><th>Zona</th>" + columns.map(function (column) {
+      return "<th>" + esc(column[1]) + "</th>";
+    }).join("") + "<th>Total</th></tr></thead>";
+    const body = zones.map(function (zone) {
+      return "<tr><td>" + esc(zone.name) + "</td>" + columns.map(function (column) {
+        return "<td>" + zoneTaskCell(zone.marks[column[0]]) + "</td>";
+      }).join("") + "<td>" + zoneCell(zone.total) + "</td></tr>";
+    }).join("");
+    const foot = (zones.length || totalsOverride)
+      ? '<tr class="' + (extraClass ? "total" : "is-total") + '"><td>Total</td>' + columns.map(function (column) {
+        return "<td>" + zoneCell(totals[column[0]]) + "</td>";
+      }).join("") + "<td>" + zoneCell(totals.total) + "</td></tr>"
+      : '<tr><td colspan="' + (columns.length + 2) + '">Sin tareas marcadas en este periodo.</td></tr>';
+    return head + "<tbody>" + body + foot + "</tbody>";
+  }
+
+  function zoneCsvBlock(title, zones, columns) {
+    const totals = zoneTotals(zones, columns);
+    const header = ["Zona"].concat(columns.map(function (column) { return column[1]; }), ["Total"]);
+    const lines = ['"' + title + '"', header.map(function (cell) { return '"' + cell + '"'; }).join(";")];
+    zones.forEach(function (zone) {
+      const cells = [zone.name].concat(columns.map(function (column) {
+        const marks = sortMarks(zone.marks[column[0]] || []);
+        if (!marks.length) return "";
+        return marks.map(function (mark) { return mark.code + " " + mark.day; }).join(" | ");
+      }), [zone.total || ""]);
+      lines.push(cells.map(function (value) { return '"' + String(value).replace(/"/g, '""') + '"'; }).join(";"));
+    });
+    const totalCells = ["Total"].concat(columns.map(function (column) { return totals[column[0]] || ""; }), [totals.total || ""]);
+    lines.push(totalCells.map(function (value) { return '"' + String(value) + '"'; }).join(";"));
+    return lines.join("\n");
+  }
+
+  function monthKey(time) {
+    const date = new Date(time);
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+  }
+
+  function monthLabel(key) {
+    const parts = key.split("-");
+    const names = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    return names[Number(parts[1]) - 1] + " " + parts[0];
+  }
+
+  function chartLegend(items) {
+    if (!items.length) return "";
+    return '<ul class="chart-legend">' + items.map(function (item) {
+      return '<li><i style="background:' + (item.color || "#007A3D") + '"></i><span>' + esc(item.label) + "</span><em>" + formatCount(item.value) + "</em></li>";
+    }).join("") + "</ul>";
+  }
+
+  function barLegend(items) {
+    const colors = {};
+    items.forEach(function (item) { colors[item.color || "#007A3D"] = true; });
+    if (Object.keys(colors).length > 1) return chartLegend(items);
+    const total = items.reduce(function (sum, item) { return sum + item.value; }, 0);
+    return chartLegend([{ label: "Actuaciones", value: total, color: items[0].color || "#007A3D" }]);
+  }
+
+  function barList(items) {
+    const max = items.reduce(function (peak, item) { return Math.max(peak, item.value); }, 0) || 1;
+    if (!items.length) return '<p class="hint">Sin datos en este periodo.</p>';
+    return items.map(function (item) {
+      const width = Math.max(2, Math.round(item.value / max * 100));
+      return '<div class="hbar"><span>' + esc(item.label) + '</span><i><b style="width:' + width + '%;background:' + (item.color || "#007A3D") + '"></b></i><em>' + formatCount(item.value) + "</em></div>";
+    }).join("") + barLegend(items);
+  }
+
+  function reportDetail(type, attrs) {
+    if (type.fields) {
+      const marked = type.fields.filter(function (field) { return isYes(attrs[field[0]]); }).map(function (field) { return field[1]; });
+      return marked.join(", ") || "—";
+    }
+    if (type.id === "incidencias" || type.id === "deficiencias") return attrs.A_I_DESCRIPCION || attrs.M_F_OBSERVACIONES || "—";
+    if (type.id === "resoluciones") return formatDay(attrs.A_I_F_RESOLUCION) || "—";
+    return attrs.A_I_DESCRIPCION || attrs.M_F_OBSERVACIONES || "—";
+  }
+
+  function buildReport(type, rows) {
+    const labels = { area: "Áreas", juego: "Juegos", bio: "Biosaludables" };
+    const byKind = { area: 0, juego: 0, bio: 0 };
+    const byMonth = {};
+    const byField = {};
+    let abierta = 0;
+    let cerrada = 0;
+    let closeDays = 0;
+    let closeCount = 0;
+    rows.forEach(function (row) {
+      const attrs = row.attributes;
+      byKind[row.kind] += 1;
+      const moment = reportMoment(attrs);
+      if (moment != null) {
+        const key = monthKey(moment);
+        byMonth[key] = (byMonth[key] || 0) + 1;
+      }
+      const state = actuacionState(attrs);
+      if (state === "abierta") abierta += 1;
+      if (state === "cerrada") {
+        cerrada += 1;
+        const opened = dateStamp(attrs.A_I_F_INCIDENCIA);
+        const closed = dateStamp(attrs.A_I_F_RESOLUCION);
+        if (opened != null && closed != null && closed >= opened) {
+          closeDays += Math.round((closed - opened) / 86400000);
+          closeCount += 1;
+        }
+      }
+      (type.fields || []).forEach(function (field) {
+        if (isYes(attrs[field[0]])) byField[field[0]] = (byField[field[0]] || 0) + 1;
+      });
+    });
+    return {
+      type: type,
+      rows: rows,
+      abierta: abierta,
+      cerrada: cerrada,
+      closeAvg: closeCount ? Math.round(closeDays / closeCount) : null,
+      byKind: byKind,
+      kindLabels: labels,
+      months: Object.keys(byMonth).sort().map(function (key) {
+        return { label: monthLabel(key), value: byMonth[key] };
+      }),
+      fields: (type.fields || []).map(function (field) {
+        return { label: field[1], value: byField[field[0]] || 0 };
+      }),
+      zones: countByZone(rows, ZONE_COLUMNS),
+      repair: countByZone(rows, REPAIR_COLUMNS)
+    };
+  }
+
+  function stateSlices(report) {
+    const total = report.rows.length;
+    const sinfecha = Math.max(0, total - report.abierta - report.cerrada);
+    return [
+      { label: "Abiertas", value: report.abierta, color: "#d21f2c" },
+      { label: "Cerradas", value: report.cerrada, color: "#007A3D" },
+      { label: "Sin fechas", value: sinfecha, color: "#8a97a0" }
+    ].filter(function (slice) { return slice.value > 0; });
+  }
+
+  function conicPie(slices, total) {
+    if (!total || !slices.length) return "#e4ece7";
+    let cursor = 0;
+    const parts = slices.map(function (slice) {
+      const end = cursor + slice.value / total * 100;
+      const part = slice.color + " " + cursor.toFixed(2) + "% " + end.toFixed(2) + "%";
+      cursor = end;
+      return part;
+    });
+    return "conic-gradient(" + parts.join(",") + ")";
+  }
+
+  function renderReport(report) {
+    const total = report.rows.length;
+    const slices = stateSlices(report);
+    const kindBars = ["area", "juego", "bio"].map(function (kind) {
+      return { label: report.kindLabels[kind], value: report.byKind[kind], color: kind === "juego" ? "#0e6b8a" : (kind === "bio" ? "#8a5a00" : "#007A3D") };
+    });
+    const cards = [
+      '<article class="informe-card"><h3>Estado</h3><div class="informe-pie" style="background:' + conicPie(slices, total) + '"><strong>' + formatCount(total) + "</strong></div>" + chartLegend(slices) + "</article>",
+      '<article class="informe-card"><h3>Por ámbito</h3>' + barList(kindBars) + "</article>",
+      '<article class="informe-card"><h3>Por mes</h3>' + barList(report.months) + "</article>"
+    ];
+    if (report.fields.length) cards.push('<article class="informe-card"><h3>Tareas marcadas</h3>' + barList(report.fields) + "</article>");
+    const kpis = [
+      ["Actuaciones", total],
+      ["Abiertas", report.abierta],
+      ["Cerradas", report.cerrada],
+      ["Días hasta el cierre", report.closeAvg == null ? "—" : report.closeAvg]
+    ].map(function (item) {
+      return '<div class="informe-kpi"><strong>' + (typeof item[1] === "number" ? formatCount(item[1]) : item[1]) + "</strong><span>" + esc(item[0]) + "</span></div>";
+    }).join("");
+    $("informesCharts").innerHTML = '<div class="informes-kpis">' + kpis + '</div><div class="informes-charts">' + cards.join("") + "</div>";
+    renderReportTables(report);
+    $("informesBody").hidden = false;
+  }
+
+  function pageSlice(count, page, size) {
+    const pages = Math.max(1, Math.ceil(count / size) || 1);
+    const safe = Math.min(Math.max(0, page), pages - 1);
+    return { page: safe, pages: pages, start: safe * size };
+  }
+
+  function renderPager(id, pageInfo, count) {
+    const nav = $(id);
+    if (count <= REPORT_PAGE) {
+      nav.hidden = true;
+      nav.innerHTML = "";
+      return;
+    }
+    const from = pageInfo.start + 1;
+    const to = Math.min(count, pageInfo.start + REPORT_PAGE);
+    nav.hidden = false;
+    nav.innerHTML = '<button type="button" data-pager="' + id + '" data-page="-1"' + (pageInfo.page === 0 ? " disabled" : "") + ">Anterior</button>" +
+      "<span>" + from + "–" + to + " de " + formatCount(count) + "</span>" +
+      '<button type="button" data-pager="' + id + '" data-page="1"' + (pageInfo.page >= pageInfo.pages - 1 ? " disabled" : "") + ">Siguiente</button>";
+  }
+
+  function renderReportTables(report) {
+    const zonePage = pageSlice(report.zones.length, reportPages.zones, REPORT_PAGE);
+    const repairPage = pageSlice(report.repair.length, reportPages.repair, REPORT_PAGE);
+    const detailPage = pageSlice(report.rows.length, reportPages.detail, REPORT_PAGE);
+    reportPages.zones = zonePage.page;
+    reportPages.repair = repairPage.page;
+    reportPages.detail = detailPage.page;
+    $("zoneTable").innerHTML = zoneTableHtml(
+      report.zones.slice(zonePage.start, zonePage.start + REPORT_PAGE),
+      ZONE_COLUMNS,
+      "",
+      report.zones.length ? zoneTotals(report.zones, ZONE_COLUMNS) : null
+    );
+    $("repairTable").innerHTML = zoneTableHtml(
+      report.repair.slice(repairPage.start, repairPage.start + REPORT_PAGE),
+      REPAIR_COLUMNS,
+      "",
+      report.repair.length ? zoneTotals(report.repair, REPAIR_COLUMNS) : null
+    );
+    const shown = report.rows.slice(detailPage.start, detailPage.start + REPORT_PAGE);
+    const head = "<thead><tr><th>Actuación</th><th>Ámbito</th><th>Zona</th><th>Código</th><th>Fecha</th><th>Estado</th><th>Usuario</th><th>Detalle</th></tr></thead>";
+    const body = shown.map(function (row) {
+      const attrs = row.attributes;
+      const state = actuacionState(attrs);
+      const stateText = state === "abierta" ? "Abierta" : (state === "cerrada" ? "Cerrada" : "Sin fechas");
+      return "<tr><td>" + esc(actuacionCode(row.kind, attrs.OBJECTID)) + "</td><td>" + esc(TARGETS[row.kind].label) +
+        "</td><td>" + esc(row.zone || "") + "</td><td>" + esc(attrs[TARGETS[row.kind].relField] || "") + "</td><td>" + esc(formatDay(attrs.A_I_F_INCIDENCIA) || formatDay(attrs.CREATED_DATE) || "—") +
+        "</td><td>" + stateText + "</td><td>" + esc(attrs.CREATED_USER || "—") + "</td><td>" + esc(reportDetail(report.type, attrs)) + "</td></tr>";
+    }).join("");
+    $("informesTable").innerHTML = head + "<tbody>" + (body || '<tr><td colspan="8">No hay actuaciones de esta tipología en el periodo.</td></tr>') + "</tbody>";
+    renderPager("zonePager", zonePage, report.zones.length);
+    renderPager("repairPager", repairPage, report.repair.length);
+    renderPager("detailPager", detailPage, report.rows.length);
+  }
+
+  function informeEstado() {
+    const value = $("infEstado") ? $("infEstado").value : "todas";
+    if (value === "abierta" || value === "cerrada") return value;
+    return "todas";
+  }
+
+  function informeEstadoLabel(value) {
+    if (value === "abierta") return "Abiertas";
+    if (value === "cerrada") return "Cerradas";
+    return "Todas";
+  }
+
+  function reportFileStem(report) {
+    const from = $("infDesde").value || "inicio";
+    const to = $("infHasta").value || "hoy";
+    const estado = report.estado === "Abiertas" ? "-abiertas" : (report.estado === "Cerradas" ? "-cerradas" : "");
+    return "informe-" + report.type.id + estado + "-" + from + "-" + to;
+  }
+
+  function downloadBlob(filename, blob) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function downloadReportCsv() {
+    const report = reportSnapshot;
+    if (!report) return;
+    const headers = ["Tipología", "Actuación", "Ámbito", "Zona", "Código", "Fecha", "Estado", "Usuario", "Detalle", "Descripción"];
+    const lines = [
+      '"Estado";"' + (report.estado || "Todas") + '"',
+      "",
+      zoneCsvBlock("Por zona y tipo de trabajo", report.zones, ZONE_COLUMNS),
+      "",
+      zoneCsvBlock("Desglose de reparación in situ", report.repair, REPAIR_COLUMNS),
+      "",
+      headers.join(";")
+    ];
+    report.rows.forEach(function (row) {
+      const attrs = row.attributes;
+      const state = actuacionState(attrs);
+      const cells = [
+        report.type.label,
+        actuacionCode(row.kind, attrs.OBJECTID),
+        TARGETS[row.kind].label,
+        row.zone || "",
+        attrs[TARGETS[row.kind].relField] || "",
+        formatDay(attrs.A_I_F_INCIDENCIA) || formatDay(attrs.CREATED_DATE) || "",
+        state === "abierta" ? "Abierta" : (state === "cerrada" ? "Cerrada" : "Sin fechas"),
+        attrs.CREATED_USER || "",
+        reportDetail(report.type, attrs),
+        attrs.A_I_DESCRIPCION || ""
+      ].map(function (value) {
+        return '"' + String(value == null ? "" : value).replace(/"/g, '""') + '"';
+      });
+      lines.push(cells.join(";"));
+    });
+    downloadBlob(reportFileStem(report) + ".csv", new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" }));
+  }
+
+  function printBars(items) {
+    const max = items.reduce(function (peak, item) { return Math.max(peak, item.value); }, 0) || 1;
+    if (!items.length) return '<p class="print-empty">Sin datos en este periodo.</p>';
+    return items.map(function (item) {
+      const width = item.value ? Math.max(2, Math.round(item.value / max * 100)) : 0;
+      return '<div class="print-bar"><span>' + esc(item.label) + '</span><i><b style="width:' + width + "%;background:" + (item.color || "#007A3D") + '"></b></i><em>' + formatCount(item.value) + "</em></div>";
+    }).join("") + barLegend(items);
+  }
+
+  function printPie(slices, total) {
+    let start = 0;
+    const arcs = slices.map(function (slice) {
+      const pct = total ? slice.value / total * 100 : 0;
+      const dash = pct.toFixed(2) + " " + (100 - pct).toFixed(2);
+      const offset = (25 - start).toFixed(2);
+      start += pct;
+      return '<circle cx="21" cy="21" r="15.9" fill="none" stroke="' + slice.color + '" stroke-width="6" pathLength="100" stroke-dasharray="' + dash + '" stroke-dashoffset="' + offset + '"></circle>';
+    }).join("");
+    const label = slices.map(function (slice) { return formatCount(slice.value) + " " + slice.label; }).join(", ");
+    return '<svg class="print-pie" viewBox="0 0 42 42" role="img" aria-label="' + esc(label || "Sin datos") + '">' +
+      (arcs || '<circle cx="21" cy="21" r="15.9" fill="none" stroke="#e4ece7" stroke-width="6"></circle>') +
+      '<text x="21" y="23.5" text-anchor="middle" font-size="8" font-family="Arial,sans-serif" font-weight="700" fill="#163024">' + formatCount(total) + "</text></svg>" +
+      chartLegend(slices);
+  }
+
+  function reportPrintBody(report) {
+    const total = report.rows.length;
+    const ambito = { todas: "Áreas, juegos y biosaludables", area: "Áreas", juego: "Elementos de juego", bio: "Equipos biosaludables" }[$("infAmbito").value] || "Todos";
+    const kindBars = ["area", "juego", "bio"].map(function (kind) {
+      return { label: report.kindLabels[kind], value: report.byKind[kind], color: kind === "juego" ? "#0e6b8a" : (kind === "bio" ? "#8a5a00" : "#007A3D") };
+    });
+    const kpis = [
+      ["Actuaciones", total],
+      ["Abiertas", report.abierta],
+      ["Cerradas", report.cerrada],
+      ["Días hasta el cierre", report.closeAvg == null ? "—" : report.closeAvg]
+    ].map(function (item) {
+      const value = typeof item[1] === "number" ? formatCount(item[1]) : item[1];
+      return '<div class="print-kpi"><strong>' + value + "</strong><span>" + esc(item[0]) + "</span></div>";
+    }).join("");
+    const charts = [
+      '<section class="print-chart"><h2>Estado</h2>' + printPie(stateSlices(report), total) + "</section>",
+      '<section class="print-chart"><h2>Por ámbito</h2>' + printBars(kindBars) + "</section>",
+      '<section class="print-chart"><h2>Por mes</h2>' + printBars(report.months) + "</section>"
+    ];
+    if (report.fields.length) charts.push('<section class="print-chart"><h2>Tareas marcadas</h2>' + printBars(report.fields) + "</section>");
+    const detail = report.rows.map(function (row) {
+      const attrs = row.attributes;
+      const state = actuacionState(attrs);
+      return "<tr><td>" + esc(actuacionCode(row.kind, attrs.OBJECTID)) + "</td><td>" + esc(row.zone || "") +
+        "</td><td>" + esc(TARGETS[row.kind].label) +
+        "</td><td>" + esc(formatDay(attrs.A_I_F_INCIDENCIA) || "—") +
+        "</td><td>" + (state === "cerrada" ? "Cerrada" : (state === "abierta" ? "Abierta" : "Sin fechas")) +
+        "</td><td>" + esc(reportDetail(report.type, attrs)) + "</td></tr>";
+    }).join("");
+    return '<div class="print-grid"><div><strong>Tipología:</strong> ' + esc(report.type.label) + "</div>" +
+      "<div><strong>Estado:</strong> " + esc(report.estado || "Todas") + "</div>" +
+      "<div><strong>Ámbito:</strong> " + esc(ambito) + "</div></div>" +
+      '<div class="print-kpis">' + kpis + "</div>" +
+      '<div class="print-charts">' + charts.join("") + "</div>" +
+      '<h2 class="print-section">Por zona y tipo de trabajo</h2><table class="zone-print">' + zoneTableHtml(report.zones, ZONE_COLUMNS, "print") + "</table>" +
+      '<h2 class="print-section">Desglose de reparación in situ</h2><table class="zone-print">' + zoneTableHtml(report.repair, REPAIR_COLUMNS, "print") + "</table>" +
+      '<h2 class="print-section">Detalle</h2><table><thead><tr><th>Actuación</th><th>Zona</th><th>Ámbito</th><th>Fecha</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>' +
+      (detail || '<tr><td colspan="6">No hay actuaciones.</td></tr>') + "</tbody></table>";
+  }
+
+  async function generateReport() {
+    const type = reportTypeById($("infTipo").value);
+    const range = reportRange();
+    const kinds = $("infAmbito").value === "todas" ? ["area", "juego", "bio"] : [$("infAmbito").value];
+    $("infHint").textContent = type.hint;
+    setStatus($("infStatus"), "Consultando las actuaciones del periodo…", false);
+    $("btnInformeGenerar").disabled = true;
+    try {
+      const estado = informeEstado();
+      const matched = (await queryReportRows(range, kinds)).filter(function (row) {
+        return type.match(row.attributes) && (estado === "todas" || actuacionState(row.attributes) === estado);
+      });
+      await assignZones(matched);
+      reportPages.zones = 0;
+      reportPages.repair = 0;
+      reportPages.detail = 0;
+      reportSnapshot = buildReport(type, matched);
+      reportSnapshot.estado = informeEstadoLabel(estado);
+      renderReport(reportSnapshot);
+      setStatus($("infStatus"), formatCount(matched.length) + (matched.length === 1 ? " actuación." : " actuaciones."), false);
+    } catch (err) {
+      setStatus($("infStatus"), err.message || "No se ha podido elaborar el informe.", true);
+    } finally {
+      $("btnInformeGenerar").disabled = false;
+    }
+  }
+
+  function resetInformeFilters() {
+    const today = new Date();
+    const from = new Date(today);
+    from.setFullYear(from.getFullYear() - 1);
+    $("infHasta").value = toInputDate(today.getTime());
+    $("infDesde").value = toInputDate(from.getTime());
+    $("infAmbito").value = "todas";
+    $("infTipo").value = "resumen";
+    $("infEstado").value = "todas";
+    $("infHint").textContent = reportTypeById("resumen").hint;
+    setStatus($("infStatus"), "", false);
+    $("informesBody").hidden = true;
+    reportSnapshot = null;
+  }
+
+  function openInformes() {
+    if (!$("infDesde").value) $("infDesde").value = $("fDesde").value;
+    if (!$("infHasta").value) $("infHasta").value = $("fHasta").value;
+    $("infHint").textContent = reportTypeById($("infTipo").value).hint;
+    $("informes").hidden = false;
+    $("btnInformes").setAttribute("aria-expanded", "true");
+  }
+
+  function closeInformes() {
+    $("informes").hidden = true;
+    $("btnInformes").setAttribute("aria-expanded", "false");
+  }
+
   $("togglePass").addEventListener("click", function () {
     const input = $("loginPass");
     const visible = input.type === "password";
@@ -2468,6 +3186,38 @@
     } finally {
       button.disabled = false;
     }
+  });
+
+  $("informesBody").addEventListener("click", function (event) {
+    const source = event.target.closest ? event.target : event.target.parentElement;
+    const button = source && source.closest("button[data-page]");
+    if (!button || button.disabled || !reportSnapshot) return;
+    const key = { zonePager: "zones", repairPager: "repair", detailPager: "detail" }[button.getAttribute("data-pager")];
+    if (!key) return;
+    reportPages[key] += Number(button.getAttribute("data-page"));
+    renderReportTables(reportSnapshot);
+  });
+
+  $("btnInformes").addEventListener("click", openInformes);
+  $("btnInformesClose").addEventListener("click", closeInformes);
+  $("infTipo").addEventListener("change", function () {
+    $("infHint").textContent = reportTypeById($("infTipo").value).hint;
+  });
+  $("informesForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    generateReport();
+  });
+  $("btnInformeLimpiar").addEventListener("click", resetInformeFilters);
+  $("btnInformeCsv").addEventListener("click", downloadReportCsv);
+  $("btnInformePdf").addEventListener("click", function () {
+    if (!reportSnapshot) return;
+    printDocument("Informe · " + reportSnapshot.type.label, reportPrintBody(reportSnapshot), "", "", {
+      from: $("infDesde").value,
+      to: $("infHasta").value,
+      page: "A4 landscape"
+    }).catch(function (err) {
+      setStatus($("infStatus"), err.message || "No se ha podido preparar el PDF.", true);
+    });
   });
 
   $("btnLogout").addEventListener("click", function () {

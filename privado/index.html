@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://js.arcgis.com/4.30/esri/themes/light/main.css">
-  <link rel="stylesheet" href="css/styles.css?v=20261120-informe">
+  <link rel="stylesheet" href="css/styles.css?v=20261207-tarea2">
 </head>
 <body>
   <div id="loginScreen">
@@ -53,9 +53,76 @@
       </div>
       <div class="header-user">
         <span id="sessionUser"></span>
+        <button id="btnInformes" type="button">Informes</button>
         <button id="btnLogout" type="button">Cerrar sesión</button>
       </div>
     </header>
+    <section id="informes" class="informes" hidden>
+      <div class="informes-head">
+        <div>
+          <h2>Gráficos e informes</h2>
+          <p>Elige el periodo y la tipología. El informe cruza las zonas con el tipo de trabajo, y se puede descargar.</p>
+        </div>
+        <button id="btnInformesClose" type="button" class="ghost">Volver al mapa</button>
+      </div>
+      <form id="informesForm" class="informes-filters">
+        <label>Desde<input id="infDesde" type="date"></label>
+        <label>Hasta<input id="infHasta" type="date"></label>
+        <label>Ámbito
+          <select id="infAmbito">
+            <option value="todas">Áreas, juegos y biosaludables</option>
+            <option value="area">Áreas</option>
+            <option value="juego">Elementos de juego</option>
+            <option value="bio">Equipos biosaludables</option>
+          </select>
+        </label>
+        <label>Tipología
+          <select id="infTipo">
+            <option value="resumen">Resumen general</option>
+            <option value="inspeccion">Inspección general</option>
+            <option value="funcional">Inspección funcional</option>
+            <option value="incidencias">Incidencias</option>
+            <option value="preventivo">Mantenimiento preventivo</option>
+            <option value="deficiencias">Deficiencias</option>
+            <option value="resoluciones">Resoluciones</option>
+          </select>
+        </label>
+        <label>Estado
+          <select id="infEstado">
+            <option value="todas">Todas</option>
+            <option value="abierta">Abiertas</option>
+            <option value="cerrada">Cerradas</option>
+          </select>
+        </label>
+        <button id="btnInformeGenerar" type="submit" class="primary">Generar</button>
+        <button id="btnInformeLimpiar" type="button" class="ghost">Limpiar</button>
+      </form>
+      <p id="infHint" class="hint"></p>
+      <p id="infStatus" class="status"></p>
+      <div id="informesBody" hidden>
+        <div class="informes-actions">
+          <button id="btnInformeCsv" type="button" class="ghost">Descargar CSV</button>
+          <button id="btnInformePdf" type="button" class="primary">Guardar PDF</button>
+        </div>
+        <div id="informesCharts"></div>
+        <h3 class="informes-subtitle">Por zona y tipo de trabajo</h3>
+        <p class="hint">Cada número es una tarea marcada en un parte. Debajo van la actuación y el día. El total suma esas tareas. Limpieza general, pintadas, reparación in situ y sustitución son las columnas del Excel. Reparación in situ agrupa hidrolimpiadora, malas hierbas, lubricación, ajustes, lijado, repintado, retirada de cimentaciones y aporte de arena, porque el parte no tiene un campo único. Funcionamiento e incidencia salen del parte.</p>
+        <div class="informes-table-wrap zone-wrap">
+          <table id="zoneTable" class="zone-table"></table>
+        </div>
+        <nav id="zonePager" class="pager" hidden></nav>
+        <h3 class="informes-subtitle">Desglose de reparación in situ</h3>
+        <div class="informes-table-wrap zone-wrap">
+          <table id="repairTable" class="zone-table"></table>
+        </div>
+        <nav id="repairPager" class="pager" hidden></nav>
+        <h3 class="informes-subtitle">Detalle</h3>
+        <div class="informes-table-wrap">
+          <table id="informesTable"></table>
+        </div>
+        <nav id="detailPager" class="pager" hidden></nav>
+      </div>
+    </section>
     <div class="workspace">
       <aside class="panel">
         <section class="block">
@@ -178,6 +245,6 @@
 
   <div id="printSheet"></div>
   <script src="https://js.arcgis.com/4.30/"></script>
-  <script src="js/app.js?v=20261120-informe"></script>
+  <script src="js/app.js?v=20261207-tarea"></script>
 </body>
 </html>
